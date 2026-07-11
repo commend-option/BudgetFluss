@@ -1,0 +1,25 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="flowIncome" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7ee3b5"/>
+      <stop offset="100%" stop-color="#5ddce0"/>
+    </linearGradient>
+    <linearGradient id="flowExpense" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6fb7ff"/>
+      <stop offset="100%" stop-color="#a5d8ff"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="96" fill="#12141a"/>
+
+  <path d="M 90 170 C 190 170 190 256 256 256" fill="none" stroke="url(#flowIncome)" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 90 256 C 190 256 190 256 256 256" fill="none" stroke="url(#flowIncome)" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 90 342 C 190 342 190 256 256 256" fill="none" stroke="url(#flowIncome)" stroke-width="26" stroke-linecap="round"/>
+
+  <path d="M 256 256 C 322 256 322 170 422 170" fill="none" stroke="url(#flowExpense)" stroke-width="20" stroke-linecap="round"/>
+  <path d="M 256 256 C 322 256 322 256 422 256" fill="none" stroke="url(#flowExpense)" stroke-width="20" stroke-linecap="round"/>
+  <path d="M 256 256 C 322 256 322 342 422 342" fill="none" stroke="url(#flowExpense)" stroke-width="20" stroke-linecap="round"/>
+
+  <circle cx="256" cy="256" r="30" fill="#e8eaf0"/>
+  <text x="256" y="267" font-family="-apple-system, Segoe UI, Roboto, Arial, sans-serif" font-size="30" font-weight="500" fill="#12141a" text-anchor="middle">€</text>
+</svg>

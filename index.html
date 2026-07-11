@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<!--
+  ===========================================================================
+  EV GİDERİ SANKEY GRAFİĞİ (kayıt destekli sürüm)
+  ===========================================================================
+  Bu dosya 3 parçadan oluşuyor:
+    1) <head> içindeki <style>  -> CSS (görünüm: renk, boşluk, yazı tipi)
+    2) <body> içindeki HTML     -> Sayfanın iskeleti (kutular, tablo, svg)
+    3) En alttaki <script>      -> JavaScript (verileri işleyip grafiği çizer)
+
+  YENİ: window.storage API'si ile veriler otomatik kaydediliyor ve
+  sayfa açılışında geri yükleniyor. Artık "sayfayı yenile -> her şey gitti"
+  sorunu yok.
+-->
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BudgetFluss</title>
+
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#12141a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="BudgetFluss" />
+
+  <!--
+    D3.js: grafik çizmek için kullanılan bir JavaScript kütüphanesi.
+    d3-sankey: D3'ün üstüne eklenen, özellikle "sankey" (akış) diyagramları
+    hesaplayan küçük bir eklenti. İkisini de CDN'den (internetten) çekiyoruz.
+  -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3-sankey/0.12.3/d3-sankey.min.js"></script>
+
+  <style>
+    /* ---------- 1) TEMEL RENK/YAZI DEĞİŞKENLERİ ---------- */
+    :root {
+      --bg:        #12141a;
+      --panel:     #1b1e27;
+      --border:    #2a2e3a;
+      --text:      #e8eaf0;
+      --muted:     #8b91a3;
+      --accent:    #6fb7ff;
+      --danger:    #ff6b81;
+      --radius:    10px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      padding: 24px;
+    }
+
+    .wrap {
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 22px;
+      margin: 0 0 4px;
+      letter-spacing: -0.01em;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 14px;
+      margin: 0 0 20px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    .panel h2 {
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 14px;
+    }
+
+    .income-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .income-row label { color: var(--muted); font-size: 14px; }
+
+    input[type="text"],
+    input[type="number"] {
+      background: #10121a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 14px;
+      width: 100%;
+    }
+    input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    .expense-row {
+      display: grid;
+      grid-template-columns: 1fr 120px 32px;
+      gap: 10px;
+      margin-bottom: 10px;
+      align-items: center;
+    }
+    .remove-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--danger);
+      border-radius: 6px;
+      height: 34px;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+    }
+    .remove-btn:hover { background: rgba(255,107,129,0.12); }
+
+    .add-btn {
+      margin-top: 4px;
+      background: transparent;
+      border: 1px dashed var(--border);
+      color: var(--accent);
+      border-radius: 6px;
+      padding: 9px 14px;
+      cursor: pointer;
+      font-size: 14px;
+      width: 100%;
+    }
+    .add-btn:hover { border-color: var(--accent); }
+
+    .totals {
+      display: flex;
+      justify-content: space-between;
+      font-size: 14px;
+      color: var(--muted);
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .totals b { color: var(--text); }
+    .totals .negative { color: var(--danger); }
+
+    #chart-panel { overflow-x: auto; }
+    svg { display: block; margin: 0 auto; }
+
+    .node rect {
+      stroke: none;
+      rx: 3px;
+    }
+    .node text {
+      fill: var(--text);
+      font-size: 13px;
+    }
+    .node .amount {
+      fill: var(--muted);
+      font-size: 12px;
+    }
+    .link {
+      fill: none;
+      stroke-opacity: 0.55;
+      transition: stroke-opacity 0.15s ease;
+    }
+    .link:hover { stroke-opacity: 0.85; }
+
+    footer {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+      margin-top: 10px;
+    }
+
+    .save-status {
+      position: fixed;
+      top: 14px;
+      right: 18px;
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 6px;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+    }
+    .save-status.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="save-status" id="save-status">Gespeichert</div>
+
+  <div class="wrap">
+    <h1>BudgetFluss</h1>
+    <p class="subtitle">Ozan Özdemir</p>
+
+    <!-- ================= GELİR PANELİ ================= -->
+    <div class="panel">
+      <h2>Einkommen</h2>
+      <div id="income-list">
+        <!-- JavaScript bu satırları dinamik olarak buraya ekleyecek -->
+      </div>
+      <button class="add-btn" id="add-income-btn">+ Neue Einkommensquelle hinzufügen</button>
+    </div>
+
+    <!-- ================= GİDER PANELİ ================= -->
+    <div class="panel">
+      <h2>Ausgaben</h2>
+      <div id="expense-list">
+        <!-- JavaScript bu satırları dinamik olarak buraya ekleyecek -->
+      </div>
+      <button class="add-btn" id="add-expense-btn">+ Neue Ausgabe hinzufügen</button>
+
+      <div class="totals">
+        <span>Gesamtausgaben: <b id="total-expense">0 €</b></span>
+        <span>Verbleibend: <b id="remaining">0 €</b></span>
+      </div>
+    </div>
+
+    <!-- ================= GRAFİK PANELİ ================= -->
+    <div class="panel" id="chart-panel">
+      <h2>Diagramm</h2>
+      <svg id="sankey-svg" width="900" height="480"></svg>
+    </div>
+
+    <footer>BudgetFluss</footer>
+  </div>
+
+  <script>
+    // =========================================================================
+    // JAVASCRIPT BÖLÜMÜ
+    // =========================================================================
+
+    // Bu artık SADECE ilk açılışta / kayıtlı veri bulunamazsa kullanılan
+    // varsayılan (default) değerler. Normalde sayfa açılır açılmaz
+    // window.storage'dan kayıtlı veriler yüklenir.
+    const DEFAULT_INCOMES = [
+      { name: "Einkommen 1", amount: 0 },
+      { name: "Einkommen 2", amount: 0 }
+    ];
+
+    const DEFAULT_EXPENSES = [
+      { name: "Miete",              amount: 0 },
+      { name: "Strom/Wasser",       amount: 0 },
+      { name: "Internet/Telefon",   amount: 0 },
+      { name: "Lebensmittel",       amount: 0 },
+      { name: "Transport",          amount: 0 },
+      { name: "Versicherungen",     amount: 0 }
+    ];
+
+    let incomes = [];
+    let expenses = [];
+
+    const STORAGE_KEY = "sankey-budget-v2";
+
+    const incomeListEl  = document.getElementById("income-list");
+    const addIncomeBtn  = document.getElementById("add-income-btn");
+    const expenseListEl = document.getElementById("expense-list");
+    const addBtn        = document.getElementById("add-expense-btn");
+    const totalEl       = document.getElementById("total-expense");
+    const remainingEl   = document.getElementById("remaining");
+    const saveStatusEl  = document.getElementById("save-status");
+
+    // ---------------------------------------------------------------------
+    // KAYIT / YÜKLEME
+    // ---------------------------------------------------------------------
+    // Bu dosya indirilip tarayıcıda (Edge, Chrome, vb.) doğrudan dosya
+    // olarak açıldığı için localStorage kullanıyoruz. localStorage tarayıcı
+    // + bu dosyanın konumuna bağlı olarak kaydeder; sayfa yenilense bile
+    // veriler orada kalır. (window.storage sadece Claude.ai'nin artifact
+    // panelinde çalışır, yerelde açılan bir HTML dosyasında çalışmaz -
+    // önceki sürümdeki kayıt hatasının sebebi buydu.)
+    let saveTimeout = null;
+    function saveData() {
+      // Kısa bir gecikme (debounce): kullanıcı bir sayı kutusuna hızlı
+      // yazarken her tuş vuruşunda değil, yazma durunca kaydeder.
+      clearTimeout(saveTimeout);
+      saveTimeout = setTimeout(() => {
+        try {
+          const payload = JSON.stringify({ incomes, expenses });
+          localStorage.setItem(STORAGE_KEY, payload);
+          showSaveStatus("Gespeichert");
+        } catch (err) {
+          console.error("Speicherfehler:", err);
+          showSaveStatus("Speicherfehler");
+        }
+      }, 400);
+    }
+
+    function showSaveStatus(text) {
+      saveStatusEl.textContent = text;
+      saveStatusEl.classList.add("show");
+      clearTimeout(showSaveStatus._t);
+      showSaveStatus._t = setTimeout(() => {
+        saveStatusEl.classList.remove("show");
+      }, 1200);
+    }
+
+    // loadData(): sayfa ilk açıldığında kayıtlı veri var mı diye bakar.
+    // Yoksa (ilk kullanım) varsayılan değerlerle başlar.
+    function loadData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          incomes = Array.isArray(parsed.incomes) && parsed.incomes.length
+            ? parsed.incomes
+            : DEFAULT_INCOMES.map(x => ({ ...x }));
+          expenses = Array.isArray(parsed.expenses)
+            ? parsed.expenses
+            : DEFAULT_EXPENSES.map(x => ({ ...x }));
+          return;
+        }
+      } catch (err) {
+        console.log("Kayıtlı veri okunamadı, varsayılanlar kullanılıyor.", err);
+      }
+      incomes = DEFAULT_INCOMES.map(x => ({ ...x }));
+      expenses = DEFAULT_EXPENSES.map(x => ({ ...x }));
+    }
+
+    // ---------------------------------------------------------------------
+    // renderIncomeRows(): renderExpenseRows() ile birebir aynı mantık,
+    // sadece "incomes" dizisi üzerinde çalışır. En az 1 gelir kaynağı
+    // kalması için, tek satır kaldığında sil butonunu devre dışı bırakıyoruz.
+    // ---------------------------------------------------------------------
+    function renderIncomeRows() {
+      incomeListEl.innerHTML = "";
+
+      incomes.forEach((inc, index) => {
+        const row = document.createElement("div");
+        row.className = "expense-row"; // aynı 3 sütunlu grid tasarımı
+
+        const nameInput = document.createElement("input");
+        nameInput.type = "text";
+        nameInput.value = inc.name;
+        nameInput.addEventListener("input", (e) => {
+          incomes[index].name = e.target.value;
+          updateChart();
+        });
+
+        const amountInput = document.createElement("input");
+        amountInput.type = "number";
+        amountInput.min = "0";
+        amountInput.step = "10";
+        amountInput.value = inc.amount;
+        amountInput.addEventListener("input", (e) => {
+          incomes[index].amount = Number(e.target.value) || 0;
+          updateChart();
+        });
+
+        const removeBtn = document.createElement("button");
+        removeBtn.className = "remove-btn";
+        removeBtn.textContent = "✕";
+        removeBtn.disabled = incomes.length <= 1; // en az 1 gelir kalsın
+        removeBtn.addEventListener("click", () => {
+          incomes.splice(index, 1);
+          renderIncomeRows();
+          updateChart();
+        });
+
+        row.appendChild(nameInput);
+        row.appendChild(amountInput);
+        row.appendChild(removeBtn);
+        incomeListEl.appendChild(row);
+      });
+    }
+
+    addIncomeBtn.addEventListener("click", () => {
+      incomes.push({ name: "Yeni gelir", amount: 0 });
+      renderIncomeRows();
+      updateChart();
+    });
+
+    function renderExpenseRows() {
+      expenseListEl.innerHTML = "";
+
+      expenses.forEach((exp, index) => {
+        const row = document.createElement("div");
+        row.className = "expense-row";
+
+        const nameInput = document.createElement("input");
+        nameInput.type = "text";
+        nameInput.value = exp.name;
+        nameInput.addEventListener("input", (e) => {
+          expenses[index].name = e.target.value;
+          updateChart();
+        });
+
+        const amountInput = document.createElement("input");
+        amountInput.type = "number";
+        amountInput.min = "0";
+        amountInput.step = "5";
+        amountInput.value = exp.amount;
+        amountInput.addEventListener("input", (e) => {
+          expenses[index].amount = Number(e.target.value) || 0;
+          updateChart();
+        });
+
+        const removeBtn = document.createElement("button");
+        removeBtn.className = "remove-btn";
+        removeBtn.textContent = "✕";
+        removeBtn.addEventListener("click", () => {
+          expenses.splice(index, 1);
+          renderExpenseRows();
+          updateChart();
+        });
+
+        row.appendChild(nameInput);
+        row.appendChild(amountInput);
+        row.appendChild(removeBtn);
+        expenseListEl.appendChild(row);
+      });
+    }
+
+    addBtn.addEventListener("click", () => {
+      expenses.push({ name: "Yeni gider", amount: 0 });
+      renderExpenseRows();
+      updateChart();
+    });
+
+    // Gelir renkleri (yeşil/turkuaz tonları) giderlerden (mavi/turuncu/pembe...)
+    // ayrı bir palet kullanır, böylece gelir kaynakları grafikte de görsel
+    // olarak hemen ayırt edilir.
+    const incomePalette = ["#7ee3b5", "#5ddce0", "#a5d8ff", "#c3f584"];
+    const palette = ["#6fb7ff", "#ffb84f", "#ff8fa3", "#c792ea", "#ffd166", "#f28fce"];
+
+    function updateChart() {
+      const totalIncome = incomes.reduce((sum, i) => sum + i.amount, 0);
+      const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
+      const remaining = totalIncome - totalExpense;
+
+      totalEl.textContent = totalExpense.toLocaleString("de-DE") + " €";
+      remainingEl.textContent = remaining.toLocaleString("de-DE") + " €";
+      remainingEl.classList.toggle("negative", remaining < 0);
+
+      // --- Sankey verisi: 3 sütun ---
+      // 1) her gelir kaynağı  2) tek bir "Gelir" ortak kutusu  3) her gider (+Kalan)
+      const incomeCount = incomes.length;
+      const hubIndex = incomeCount; // "Gelir" kutusunun dizideki sırası
+
+      const nodeNames = [
+        ...incomes.map(i => i.name || "Unbenanntes Einkommen"),
+        "Gesamtbudget",
+        ...expenses.map(e => e.name || "Unbenannte Ausgabe")
+      ];
+      const nodes = nodeNames.map(name => ({ name }));
+
+      // Her gelir kaynağından ortak "Gelir" kutusuna bir akış
+      let links = incomes.map((inc, i) => ({
+        source: i,
+        target: hubIndex,
+        value: Math.max(inc.amount, 0.0001)
+      }));
+
+      // "Gelir" kutusundan her gidere bir akış
+      expenses.forEach((e, i) => {
+        links.push({
+          source: hubIndex,
+          target: hubIndex + 1 + i,
+          value: Math.max(e.amount, 0.0001)
+        });
+      });
+
+      if (remaining > 0) {
+        nodes.push({ name: "Verbleibend" });
+        links.push({ source: hubIndex, target: nodes.length - 1, value: remaining });
+      }
+
+      drawSankey(nodes, links, incomeCount);
+
+      // Her grafik güncellemesinde verileri kaydet.
+      saveData();
+    }
+
+    function drawSankey(nodes, links, incomeCount) {
+      const svg = d3.select("#sankey-svg");
+      svg.selectAll("*").remove();
+
+      const hubIndex = incomeCount; // "Gelir" ortak kutusunun dizideki sırası
+
+      // Bir düğüm indexine göre doğru rengi döndüren yardımcı fonksiyon.
+      function nodeColor(i) {
+        if (i < hubIndex) return incomePalette[i % incomePalette.length];
+        if (i === hubIndex) return "#ffffff"; // ortak "Gelir" kutusu
+        return palette[(i - hubIndex - 1) % palette.length];
+      }
+
+      // --- Boyut ayarları: tek yerden kontrol ---
+      const nodeW = 16;
+      // İki farklı boşluk: biri gelir kaynaklarıyla "Gelir" kutusu arasında,
+      // diğeri "Gelir" kutusuyla giderler arasında. Öncekinde ikisi de aynı
+      // (140) ve çok dardı; akışlar daha ayrışmadan üst üste binip "Maaş"
+      // kutusunun yanı şişkin/kalın görünüyordu. İkisini de büyütüyoruz.
+      const colGap1 = 210; // gelir kaynağı -> Gelir kutusu
+      const colGap2 = 210; // Gelir kutusu -> gider
+      const leftPad = 20;
+      const rightLabelSpace = 190; // sağdaki isim/tutar etiketleri için pay
+
+      const width = leftPad + nodeW + colGap1 + nodeW + colGap2 + nodeW + rightLabelSpace;
+      // Dikey boy: gelir ve gider sütunlarından hangisi daha kalabalıksa ona göre.
+      const expenseNodeCount = nodes.length - incomeCount - 1;
+      const rowCount = Math.max(incomeCount, expenseNodeCount);
+      const height = Math.max(380, rowCount * 62);
+
+      svg.attr("width", width).attr("height", height);
+
+      const sankeyGenerator = d3.sankey()
+        .nodeWidth(nodeW)
+        .nodePadding(24)
+        .iterations(32)
+        .extent([[leftPad, 20], [leftPad + nodeW + colGap1 + nodeW + colGap2 + nodeW, height - 20]]);
+
+      const graph = sankeyGenerator({
+        nodes: nodes.map(d => Object.assign({}, d)),
+        links: links.map(d => Object.assign({}, d))
+      });
+
+      // --- "Gelir" kutusu ile giderler arasına ince, kesikli bir ayraç ---
+      const hubNode = graph.nodes[hubIndex];
+      const expenseX0s = graph.nodes.slice(hubIndex + 1).map(d => d.x0);
+      if (expenseX0s.length > 0) {
+        const dividerX = (hubNode.x1 + Math.min(...expenseX0s)) / 2;
+        svg.append("line")
+          .attr("x1", dividerX)
+          .attr("x2", dividerX)
+          .attr("y1", 0)
+          .attr("y2", height)
+          .attr("stroke", "#3a3f4d")
+          .attr("stroke-width", 1)
+          .attr("stroke-dasharray", "4 5");
+      }
+
+      svg.append("g")
+        .selectAll("path")
+        .data(graph.links)
+        .join("path")
+        .attr("class", "link")
+        .attr("d", d3.sankeyLinkHorizontal())
+        // Gelir->Hub akışları o gelir kaynağının renginde,
+        // Hub->Gider akışları hedef giderin renginde çizilir.
+        .attr("stroke", d => d.source.index < hubIndex
+          ? nodeColor(d.source.index)
+          : nodeColor(d.target.index))
+        .attr("stroke-width", d => Math.max(1, d.width));
+
+      const node = svg.append("g")
+        .selectAll("g")
+        .data(graph.nodes)
+        .join("g")
+        .attr("class", "node");
+
+      node.append("rect")
+        .attr("x", d => d.x0)
+        .attr("y", d => d.y0)
+        .attr("height", d => Math.max(1, d.y1 - d.y0))
+        .attr("width", d => d.x1 - d.x0)
+        .attr("fill", (d, i) => nodeColor(i));
+
+      node.append("text")
+        .attr("x", d => d.x0 < width / 2 ? d.x1 + 8 : d.x0 - 8)
+        .attr("y", d => (d.y0 + d.y1) / 2 - 6)
+        .attr("text-anchor", d => d.x0 < width / 2 ? "start" : "end")
+        .text(d => d.name);
+
+      node.append("text")
+        .attr("class", "amount")
+        .attr("x", d => d.x0 < width / 2 ? d.x1 + 8 : d.x0 - 8)
+        .attr("y", d => (d.y0 + d.y1) / 2 + 12)
+        .attr("text-anchor", d => d.x0 < width / 2 ? "start" : "end")
+        .text(d => Math.round(d.value ?? (d.y1 - d.y0)) + " €");
+    }
+
+    // ---------------------------------------------------------------------
+    // BAŞLANGIÇ: önce kayıtlı veriyi yükle, sonra sayfayı çiz.
+    // ---------------------------------------------------------------------
+    (function init() {
+      loadData();
+      renderIncomeRows();
+      renderExpenseRows();
+      updateChart();
+    })();
+  </script>
+</body>
+</html>
