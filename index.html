@@ -82,7 +82,9 @@
     }
     .panel h2 {
       font-size: 14px;
-      text-transform: uppercase;
+      /* text-transform: uppercase kaldırıldı - Türkçe telefon dilinde
+         küçük "i" harfini noktalı "İ" yapıyordu (EİNKOMMEN, DİAGRAMM gibi
+         hatalı görünüyordu). Metni HTML'de direkt büyük harf yazıyoruz. */
       letter-spacing: 0.06em;
       color: var(--muted);
       margin: 0 0 14px;
@@ -206,7 +208,7 @@
 
     <!-- ================= GELİR PANELİ ================= -->
     <div class="panel">
-      <h2>Einkommen</h2>
+      <h2>EINKOMMEN</h2>
       <div id="income-list">
         <!-- JavaScript bu satırları dinamik olarak buraya ekleyecek -->
       </div>
@@ -215,7 +217,7 @@
 
     <!-- ================= GİDER PANELİ ================= -->
     <div class="panel">
-      <h2>Ausgaben</h2>
+      <h2>AUSGABEN</h2>
       <div id="expense-list">
         <!-- JavaScript bu satırları dinamik olarak buraya ekleyecek -->
       </div>
@@ -229,7 +231,7 @@
 
     <!-- ================= GRAFİK PANELİ ================= -->
     <div class="panel" id="chart-panel">
-      <h2>Diagramm</h2>
+      <h2>DIAGRAMM</h2>
       <svg id="sankey-svg" width="900" height="480"></svg>
     </div>
 
@@ -245,9 +247,17 @@
     // varsayılan (default) değerler. Normalde sayfa açılır açılmaz
     // window.storage'dan kayıtlı veriler yüklenir.
     const DEFAULT_INCOMES = [
+      { name: "Einkommen 1", amount: 0 },
+      { name: "Einkommen 2", amount: 0 }
     ];
 
     const DEFAULT_EXPENSES = [
+      { name: "Miete",              amount: 0 },
+      { name: "Strom/Wasser",       amount: 0 },
+      { name: "Internet/Telefon",   amount: 0 },
+      { name: "Lebensmittel",       amount: 0 },
+      { name: "Transport",          amount: 0 },
+      { name: "Versicherungen",     amount: 0 }
     ];
 
     let incomes = [];
@@ -345,6 +355,21 @@
         amountInput.min = "0";
         amountInput.step = "10";
         amountInput.value = inc.amount;
+        // Alana dokununca deger 0 ise otomatik temizle, boylece
+        // once elle silmeye gerek kalmadan direkt yazilabilir.
+        amountInput.addEventListener("focus", (e) => {
+          if (e.target.value === "0") {
+            e.target.value = "";
+          }
+          e.target.select();
+        });
+        amountInput.addEventListener("blur", (e) => {
+          if (e.target.value === "") {
+            e.target.value = "0";
+            incomes[index].amount = 0;
+            updateChart();
+          }
+        });
         amountInput.addEventListener("input", (e) => {
           incomes[index].amount = Number(e.target.value) || 0;
           updateChart();
@@ -393,6 +418,21 @@
         amountInput.min = "0";
         amountInput.step = "5";
         amountInput.value = exp.amount;
+        // Alana dokununca deger 0 ise otomatik temizle, boylece
+        // once elle silmeye gerek kalmadan direkt yazilabilir.
+        amountInput.addEventListener("focus", (e) => {
+          if (e.target.value === "0") {
+            e.target.value = "";
+          }
+          e.target.select();
+        });
+        amountInput.addEventListener("blur", (e) => {
+          if (e.target.value === "") {
+            e.target.value = "0";
+            expenses[index].amount = 0;
+            updateChart();
+          }
+        });
         amountInput.addEventListener("input", (e) => {
           expenses[index].amount = Number(e.target.value) || 0;
           updateChart();
