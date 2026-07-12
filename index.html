@@ -508,13 +508,13 @@
         links.push({ source: hubIndex, target: nodes.length - 1, value: remaining });
       }
 
-      drawSankey(nodes, links, incomeCount);
+      drawSankey(nodes, links, incomeCount, remaining);
 
       // Her grafik güncellemesinde verileri kaydet.
       saveData();
     }
 
-    function drawSankey(nodes, links, incomeCount) {
+    function drawSankey(nodes, links, incomeCount, remaining) {
       const svg = d3.select("#sankey-svg");
       svg.selectAll("*").remove();
 
@@ -543,14 +543,16 @@
       const expenseNodeCount = nodes.length - incomeCount - 1;
       const rowCount = Math.max(incomeCount, expenseNodeCount);
       const height = Math.max(380, rowCount * 62);
+      const badgeH = 44; // Verbleibend rozeti icin ust bosluk (kompakt)
+      const totalHeight = height + badgeH;
 
-      svg.attr("width", width).attr("height", height);
+      svg.attr("width", width).attr("height", totalHeight);
 
       const sankeyGenerator = d3.sankey()
         .nodeWidth(nodeW)
         .nodePadding(24)
         .iterations(32)
-        .extent([[leftPad, 20], [leftPad + nodeW + colGap1 + nodeW + colGap2 + nodeW, height - 20]]);
+        .extent([[leftPad, 20 + badgeH], [leftPad + nodeW + colGap1 + nodeW + colGap2 + nodeW, totalHeight - 20]]);
 
       const graph = sankeyGenerator({
         nodes: nodes.map(d => Object.assign({}, d)),
@@ -560,13 +562,13 @@
       // --- "Gelir" kutusu ile giderler arasına ince, kesikli bir ayraç ---
       const hubNode = graph.nodes[hubIndex];
       const expenseX0s = graph.nodes.slice(hubIndex + 1).map(d => d.x0);
+      const dividerX = (hubNode.x0 + hubNode.x1) / 2;
       if (expenseX0s.length > 0) {
-        const dividerX = (hubNode.x1 + Math.min(...expenseX0s)) / 2;
         svg.append("line")
           .attr("x1", dividerX)
           .attr("x2", dividerX)
-          .attr("y1", 0)
-          .attr("y2", height)
+          .attr("y1", badgeH)
+          .attr("y2", totalHeight)
           .attr("stroke", "#3a3f4d")
           .attr("stroke-width", 1)
           .attr("stroke-dasharray", "4 5");
@@ -610,6 +612,57 @@
         .attr("y", d => (d.y0 + d.y1) / 2 + 12)
         .attr("text-anchor", d => d.x0 < width / 2 ? "start" : "end")
         .text(d => Math.round(d.value ?? (d.y1 - d.y0)) + " €");
+
+      // --- "Verbleibend" rozeti: diyagramin en ustunde, her zaman gorunur ---
+      // Sadece pozitif kalanda degil, sifir ve eksi durumda da gosterilir,
+      // boylece grafik tek basina paylasildiginda durum hep net olur.
+      let badgeColor, badgeText;
+      if (remaining > 0) {
+        badgeColor = "#7ee3b5"; // yesil - artida
+        badgeText = "Verbleibend: +" + Math.round(remaining).toLocaleString("de-DE") + " €";
+      } else if (remaining < 0) {
+        badgeColor = "#ff6b81"; // kirmizi - eksi/borc
+        badgeText = "Verbleibend: " + Math.round(remaining).toLocaleString("de-DE") + " €";
+      } else {
+        badgeColor = "#8b91a3"; // gri - tam esit
+        badgeText = "Verbleibend: 0 €";
+      }
+
+      const badgeGroup = svg.append("g");
+      const badgeFont = 15;
+      const tempText = badgeGroup.append("text")
+        .attr("font-size", badgeFont)
+        .attr("font-weight", "600")
+        .text(badgeText);
+      const textWidth = tempText.node().getBBox().width;
+      tempText.remove();
+
+      const padX = 18, padY = 10;
+      const boxW = textWidth + padX * 2;
+      const boxH = badgeFont + padY * 2;
+      const boxX = dividerX - boxW / 2;
+      const boxY = (badgeH - boxH) / 2;
+
+      badgeGroup.append("rect")
+        .attr("x", boxX)
+        .attr("y", boxY)
+        .attr("width", boxW)
+        .attr("height", boxH)
+        .attr("rx", boxH / 2)
+        .attr("fill", badgeColor)
+        .attr("fill-opacity", 0.16)
+        .attr("stroke", badgeColor)
+        .attr("stroke-width", 1.5);
+
+      badgeGroup.append("text")
+        .attr("x", dividerX)
+        .attr("y", boxY + boxH / 2)
+        .attr("text-anchor", "middle")
+        .attr("dominant-baseline", "central")
+        .attr("font-size", badgeFont)
+        .attr("font-weight", "600")
+        .attr("fill", badgeColor)
+        .text(badgeText);
     }
 
     // ---------------------------------------------------------------------
